@@ -3,11 +3,14 @@ import {
   counterClient,
   firewallClient,
   loadConfig,
+  networkOfPassphrase,
+  NETWORK_IDS,
   paymentForwarderClient,
   type AppConfig,
+  type NetworkId,
 } from "./lib/contracts";
 import { prevalidateIntent } from "./lib/trustline";
-import { connectFreighter, type WalletState } from "./lib/wallet";
+import { connectFreighter, requireNetwork, type WalletState } from "./lib/wallet";
 import { describeError } from "./lib/errors";
 import "./App.css";
 
@@ -15,8 +18,16 @@ type Tab = "ownership" | "direct";
 type LogLevel = "info" | "ok" | "err";
 type LogLine = { id: number; level: LogLevel; text: string };
 
+const NETWORK_KEY = "trustline-demo-network";
+
+function initialNetwork(): NetworkId {
+  const saved = localStorage.getItem(NETWORK_KEY);
+  return NETWORK_IDS.find((n) => n === saved) ?? "testnet";
+}
+
 export default function App() {
-  const config = useMemo(() => loadConfig(), []);
+  const [network, setNetworkState] = useState<NetworkId>(initialNetwork);
+  const config = useMemo(() => loadConfig(network), [network]);
   const [tab, setTab] = useState<Tab>("ownership");
   const [wallet, setWallet] = useState<WalletState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -28,6 +39,11 @@ export default function App() {
     );
   }, []);
 
+  const setNetwork = (n: NetworkId) => {
+    localStorage.setItem(NETWORK_KEY, n);
+    setNetworkState(n);
+  };
+
   const onConnect = async () => {
     setBusy(true);
     try {
@@ -37,6 +53,12 @@ export default function App() {
         "ok",
         `Connected ${w.address.slice(0, 4)}…${w.address.slice(-4)} on ${w.network}`,
       );
+      // Follow Freighter's network when the demo runs there.
+      const n = networkOfPassphrase(w.networkPassphrase);
+      if (n && n !== network) {
+        setNetwork(n);
+        pushLog("info", `Switched the page to ${loadConfig(n).label}, Freighter's network`);
+      }
     } catch (e) {
       pushLog("err", describeError(e));
     } finally {
@@ -72,6 +94,19 @@ export default function App() {
               </a>
             </div>
             <h1>trustline — Stellar demo</h1>
+          </div>
+          <div className="network-switch" role="group" aria-label="Network">
+            {NETWORK_IDS.map((n) => (
+              <button
+                key={n}
+                type="button"
+                className={n === network ? "active" : ""}
+                disabled={busy}
+                onClick={() => setNetwork(n)}
+              >
+                {loadConfig(n).label}
+              </button>
+            ))}
           </div>
           <button
             type="button"
@@ -137,6 +172,20 @@ export default function App() {
         </p>
       </section>
 
+      {wallet && wallet.networkPassphrase !== config.networkPassphrase && (
+        <p className="network-warning" role="alert">
+          Freighter is on <strong>{wallet.network}</strong> but this page is on{" "}
+          <strong>{config.label}</strong>: switch Freighter to {config.label}, or pick its
+          network above, then reconnect.
+        </p>
+      )}
+      {config.network === "mainnet" && (
+        <p className="network-warning">
+          <strong>Mainnet:</strong> every call is a real transaction, paid in real XLM, and{" "}
+          <strong>pay_native</strong> sends real XLM.
+        </p>
+      )}
+
       <nav className="tabs" aria-label="Demo mode">
         <button
           type="button"
@@ -158,6 +207,7 @@ export default function App() {
 
       {tab === "ownership" ? (
         <OwnershipTab
+          key={config.network}
           config={config}
           wallet={wallet}
           busy={busy}
@@ -166,6 +216,7 @@ export default function App() {
         />
       ) : (
         <DirectTab
+          key={config.network}
           config={config}
           wallet={wallet}
           busy={busy}
@@ -246,10 +297,11 @@ function OwnershipTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
 
   const runProtectedBump = async () => {
     if (!wallet) return pushLog("err", "Connect Freighter first");
-    if (!configured) return pushLog("err", "Set ownership contract IDs in .env");
+    if (!configured) return pushLog("err", `The firewall demo is not deployed on ${config.label}`);
 
     setBusy(true);
     try {
+      await requireNetwork(config.networkPassphrase, config.label);
       pushLog("info", "[Firewall] Trustline WebSDK pre-validation…");
       let validation;
       try {
@@ -294,10 +346,11 @@ function OwnershipTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
 
   const runBumpOnly = async () => {
     if (!wallet) return pushLog("err", "Connect Freighter first");
-    if (!configured) return pushLog("err", "Set ownership contract IDs in .env");
+    if (!configured) return pushLog("err", `The firewall demo is not deployed on ${config.label}`);
 
     setBusy(true);
     try {
+      await requireNetwork(config.networkPassphrase, config.label);
       pushLog("info", "[Firewall] bump without add_tx");
       const fw = firewallClient(config, wallet.address);
       const fwd = await fw.forward({
@@ -329,19 +382,19 @@ function OwnershipTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
         <dl className="meta">
           <div>
             <dt>Registry</dt>
-            <dd>{config.registryId || "— VITE_REGISTRY_CONTRACT_ID"}</dd>
+            <dd>{config.registryId || "— not deployed"}</dd>
           </div>
           <div>
             <dt>Validation Engine</dt>
-            <dd>{config.veId || "— VITE_VE_CONTRACT_ID"}</dd>
+            <dd>{config.veId || "— not deployed"}</dd>
           </div>
           <div>
             <dt>Trustline Firewall</dt>
-            <dd>{config.firewallId || "— VITE_FIREWALL_CONTRACT_ID"}</dd>
+            <dd>{config.firewallId || "— not deployed"}</dd>
           </div>
           <div>
             <dt>Protected counter</dt>
-            <dd>{config.counterId || "— VITE_COUNTER_CONTRACT_ID"}</dd>
+            <dd>{config.counterId || "— not deployed"}</dd>
           </div>
         </dl>
       </section>
@@ -408,13 +461,14 @@ function DirectTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
 
   const runPayNative = async () => {
     if (!wallet) return pushLog("err", "Connect Freighter first");
-    if (!configured) return pushLog("err", "Set payment forwarder contract IDs in .env");
+    if (!configured) return pushLog("err", `The payment forwarder is not deployed on ${config.label}`);
     const dest = destination.trim() || wallet.address;
     const amount = BigInt(amountStroops || "0");
     if (amount <= 0n) return pushLog("err", "Amount must be > 0 stroops");
 
     setBusy(true);
     try {
+      await requireNetwork(config.networkPassphrase, config.label);
       pushLog("info", "[SDK] Trustline WebSDK pre-validation…");
       let validation;
       try {
@@ -459,13 +513,14 @@ function DirectTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
 
   const runPayNativeOnly = async () => {
     if (!wallet) return pushLog("err", "Connect Freighter first");
-    if (!configured) return pushLog("err", "Set payment forwarder contract IDs in .env");
+    if (!configured) return pushLog("err", `The payment forwarder is not deployed on ${config.label}`);
     const dest = destination.trim() || wallet.address;
     const amount = BigInt(amountStroops || "0");
     if (amount <= 0n) return pushLog("err", "Amount must be > 0 stroops");
 
     setBusy(true);
     try {
+      await requireNetwork(config.networkPassphrase, config.label);
       pushLog("info", "[SDK] pay_native without add_tx");
       const pay = paymentForwarderClient(config, wallet.address);
       const payTx = await pay.pay_native({
@@ -496,19 +551,19 @@ function DirectTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
         <dl className="meta">
           <div>
             <dt>Registry</dt>
-            <dd>{config.registryId || "— VITE_REGISTRY_CONTRACT_ID"}</dd>
+            <dd>{config.registryId || "— not deployed"}</dd>
           </div>
           <div>
             <dt>Validation Engine</dt>
-            <dd>{config.veId || "— VITE_VE_CONTRACT_ID"}</dd>
+            <dd>{config.veId || "— not deployed"}</dd>
           </div>
           <div>
             <dt>Payment Forwarder</dt>
-            <dd>{config.paymentForwarderId || "— VITE_PAYMENT_FORWARDER_CONTRACT_ID"}</dd>
+            <dd>{config.paymentForwarderId || "— not deployed"}</dd>
           </div>
           <div>
             <dt>Native SAC</dt>
-            <dd>{config.nativeTokenId || "— VITE_NATIVE_TOKEN_ID"}</dd>
+            <dd>{config.nativeTokenId || "— not deployed"}</dd>
           </div>
         </dl>
       </section>

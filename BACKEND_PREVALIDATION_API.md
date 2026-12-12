@@ -124,7 +124,7 @@ On **`approval_required: false`**, proof state is `Approved`, stored temporarily
 
 ### `chainId`
 
-Logical chain identifier configured for your dapp on the Trustline backend (string). Demo app: `VITE_BACKEND_CHAIN_ID` (default **`"2"`**).
+Logical chain identifier configured for your dapp on the Trustline backend (string). Demo app: `backendChainId` of the selected network in `src/config/networks.json` (**`"2"`** testnet, **`"1"`** mainnet).
 
 ### `contractAddress`
 
@@ -322,7 +322,7 @@ Session rules: open, age ≤ **5 minutes**, status **`AWAIT_VALIDATION`**. On co
 
 ## cURL examples
 
-Replace placeholders with your testnet values (see `.env.demo`).
+Replace placeholders with your values (see `src/config/networks.json`).
 
 ```bash
 export API=https://api.trustline.id/api/v0

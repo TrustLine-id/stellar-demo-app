@@ -1,31 +1,70 @@
 #!/usr/bin/env bash
-# Deploy a client Validation Engine + demo app contracts (testnet).
+# Deploy a client Validation Engine + demo app contracts on testnet or mainnet, then record
+# them in src/config/networks.json (the page's config for that network).
 #
 # Prerequisites:
-#   - Trustline core already ran (registry + VE WASM upload) via
-#     stellar-validation-engine/scripts/deploy-testnet.sh
-#   - Pass VE_WASM_HASH + REGISTRY_ID (no VE checkout required)
+#   - Trustline core already deployed on that network (registry + VE WASM upload), see
+#     stellar-validation-engine/deployments.json
+#   - Sibling stellar-sdk (builds the firewall, counter and payment forwarder)
 #
 # Env:
 #   STELLAR_ACCOUNT   CLI identity (funded) — VE admin / firewall owner (required)
-#   VE_WASM_HASH      uploaded TrustlineOracleVE WASM hash (required)
-#   REGISTRY_ID       TrustlineRegistry contract id (required for .env)
-#   STELLAR_NETWORK   default: testnet
+#   STELLAR_NETWORK   testnet (default) or mainnet
+#   VE_WASM_HASH      uploaded TrustlineOracleVE WASM hash; default: the latest one for the network in
+#                     the sibling stellar-validation-engine/deployments.json
+#   REGISTRY_ID       TrustlineRegistry contract id; default: from the same entry
 #   SDK               override sibling stellar-sdk path
+#   VE_DIR            override sibling stellar-validation-engine path
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SDK="${SDK:-$ROOT/../stellar-sdk}"
+VE_DIR="${VE_DIR:-$ROOT/../stellar-validation-engine}"
 NETWORK="${STELLAR_NETWORK:-testnet}"
 SOURCE="${STELLAR_ACCOUNT:?Set STELLAR_ACCOUNT to a funded stellar CLI identity}"
-VE_WASM_HASH="${VE_WASM_HASH:?Set VE_WASM_HASH to the uploaded TrustlineOracleVE WASM hash}"
-REGISTRY_ID="${REGISTRY_ID:?Set REGISTRY_ID to the TrustlineRegistry contract id}"
+NETWORKS_JSON="$ROOT/src/config/networks.json"
+
+case "$NETWORK" in
+  testnet|mainnet) ;;
+  *)
+    echo "ERROR: unsupported STELLAR_NETWORK='$NETWORK' (expected testnet|mainnet)" >&2
+    exit 1
+    ;;
+esac
+
+# Default to the latest Trustline core upload for this network.
+if [[ -z "${VE_WASM_HASH:-}" || -z "${REGISTRY_ID:-}" ]]; then
+  if [[ ! -f "$VE_DIR/deployments.json" ]]; then
+    echo "ERROR: set VE_WASM_HASH and REGISTRY_ID, or clone stellar-validation-engine next to this repo" >&2
+    exit 1
+  fi
+  mapfile -t _ve_upload < <(python3 - "$VE_DIR/deployments.json" "$NETWORK" <<'PY'
+import json, sys
+uploads = json.load(open(sys.argv[1], encoding="utf-8")).get(sys.argv[2], {}).get("ve_uploads", [])
+if not uploads:
+    raise SystemExit(f"No ve_uploads for {sys.argv[2]!r} in {sys.argv[1]}")
+print(uploads[-1]["wasm_hash"])
+print(uploads[-1]["registry_contract_id"])
+PY
+  )
+  VE_WASM_HASH="${VE_WASM_HASH:-${_ve_upload[0]}}"
+  REGISTRY_ID="${REGISTRY_ID:-${_ve_upload[1]}}"
+fi
 
 ADDR="$(stellar keys address "$SOURCE")"
 echo "Deployer / VE admin / firewall owner: $ADDR"
 echo "Network: $NETWORK"
 echo "VE_WASM_HASH=$VE_WASM_HASH"
 echo "REGISTRY=$REGISTRY_ID"
+
+if [[ "$NETWORK" == mainnet ]]; then
+  echo ""
+  echo "Mainnet: this uploads 3 WASM and deploys 4 contracts, paid in real XLM by $ADDR."
+  if [[ "${CONFIRM_MAINNET:-}" != yes ]]; then
+    read -r -p "Type 'mainnet' to continue: " answer
+    [[ "$answer" == mainnet ]] || { echo "Aborted."; exit 1; }
+  fi
+fi
 
 strip_quotes() {
   tr -d '"'
@@ -101,29 +140,25 @@ echo "PAY=$PAY_ID"
 
 NATIVE_ID="$(stellar contract id asset --asset native --network "$NETWORK" 2>/dev/null | strip_quotes || true)"
 if [[ -z "${NATIVE_ID}" ]]; then
-  echo "WARN: could not resolve native SAC id; set VITE_NATIVE_TOKEN_ID manually"
+  echo "WARN: could not resolve the native SAC id; keeping nativeTokenId from networks.json"
   NATIVE_ID=""
 fi
 echo "NATIVE=$NATIVE_ID"
 
-RPC_URL="https://soroban-testnet.stellar.org"
-PASSPHRASE="Test SDF Network ; September 2015"
-cat > "$ROOT/.env" <<EOF
-VITE_RPC_URL=$RPC_URL
-VITE_NETWORK_PASSPHRASE=$PASSPHRASE
-VITE_NETWORK=TESTNET
-VITE_REGISTRY_CONTRACT_ID=$REGISTRY_ID
-VITE_VE_CONTRACT_ID=$VE_ID
-VITE_FIREWALL_CONTRACT_ID=$FW_ID
-VITE_COUNTER_CONTRACT_ID=$CTR_ID
-VITE_PAYMENT_FORWARDER_CONTRACT_ID=$PAY_ID
-VITE_NATIVE_TOKEN_ID=$NATIVE_ID
-VITE_TRUSTLINE_CLIENT_ID=PLACEHOLDER_TRUSTLINE_CLIENT_ID
-VITE_BACKEND_CHAIN_ID=2
-EOF
+echo "==> Recording the $NETWORK contracts in $NETWORKS_JSON"
+python3 - "$NETWORKS_JSON" "$NETWORK" "$REGISTRY_ID" "$VE_ID" "$FW_ID" "$CTR_ID" "$PAY_ID" "$NATIVE_ID" <<'PY'
+import json, sys
+path, network, registry, ve, fw, ctr, pay, native = sys.argv[1:9]
+data = json.load(open(path, encoding="utf-8"))
+net = data[network]
+net.update(registryId=registry, veId=ve, firewallId=fw, counterId=ctr, paymentForwarderId=pay)
+if native:
+    net["nativeTokenId"] = native
+open(path, "w", encoding="utf-8").write(json.dumps(data, indent=2) + "\n")
+PY
 
 echo ""
-echo "Wrote $ROOT/.env"
-echo "Import identity '$SOURCE' into Freighter (Testnet), then:"
-echo "  cd $ROOT && npm install && npm run dev"
-echo "Tabs: Trustline Firewall (ownership) | Payment Forwarder (direct SDK)"
+echo "Recorded the $NETWORK demo contracts in $NETWORKS_JSON (commit it to publish them)."
+echo "Register the firewall ($FW_ID) and the payment forwarder ($PAY_ID) on onboarding.trustline.id"
+echo "for Stellar $NETWORK, otherwise both tabs fail with NotApproved."
+echo "Then: cd $ROOT && npm install && npm run dev, and pick $NETWORK in the page and in Freighter."

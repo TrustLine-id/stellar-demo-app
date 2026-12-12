@@ -2,7 +2,7 @@
 
 > Built on [Stellar](https://stellar.org) with support from the [Stellar Community Fund](https://communityfund.stellar.org) — **SCF #44**.
 
-This repository is a **minimal demo frontend** allowing to test the Trustline Stellar stack end-to-end. It is not a production dapp template: it wires [Freighter](https://www.freighter.app/) to Soroban testnet contracts and to [`@trustline.id/websdk`](https://www.npmjs.com/package/@trustline.id/websdk) so you can walk through the full flow in a few clicks — WebSDK **pre-validation** (`trustline.validate`) followed by an on-chain call that only succeeds when a proof was published.
+This repository is a **minimal demo frontend** allowing to test the Trustline Stellar stack end-to-end. It is not a production dapp template: it wires [Freighter](https://www.freighter.app/) to Soroban contracts on testnet and mainnet, and to [`@trustline.id/websdk`](https://www.npmjs.com/package/@trustline.id/websdk) so you can walk through the full flow in a few clicks — WebSDK **pre-validation** (`trustline.validate`) followed by an on-chain call that only succeeds when a proof was published.
 
 The UI highlights the **two contract integration patterns** supported by [`trustline-sdk`](https://github.com/TrustLine-id/stellar-sdk): embed Trustline checks directly in your contract (Payment Forwarder tab), or gate a third-party contract through a firewall without Trustline calls in the target (Trustline Firewall tab). Both tabs share the same Validation Engine instance and the same WebSDK pre-validation step.
 
@@ -17,20 +17,26 @@ Shared Validation Engine for both.
 
 ## Quick start (try the demo)
 
-You only need **this repository**. Contract IDs are already deployed on Soroban testnet — no Rust checkout required.
+You only need **this repository**. The demo contracts are already deployed — no Rust checkout required.
 
 ```bash
 git clone https://github.com/TrustLine-id/stellar-demo-app.git
 cd stellar-demo-app
 
-cp .env.demo .env
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173. Connect **Freighter** on **Testnet** with a funded account (for signing txs — not necessarily the original deployer).
+Open http://localhost:5173 and pick **Testnet** or **Mainnet** in the header. Connect **Freighter**
+on the same network with a funded account (for signing txs — not necessarily the original
+deployer). On connection the page follows Freighter's network, and it refuses to sign while
+Freighter is on the other one.
 
-The app reads contract addresses and `VITE_TRUSTLINE_CLIENT_ID` from `.env`, then calls `trustline.validate` from `@trustline.id/websdk` before each on-chain action.
+On **Mainnet** every call is a real transaction, paid in real XLM, and `pay_native` sends real XLM.
+
+The contract ids of each network are in [`src/config/networks.json`](src/config/networks.json).
+The app calls `trustline.validate` from `@trustline.id/websdk` before each on-chain action, with
+the Trustline chain id of the selected network (`1` mainnet, `2` testnet).
 
 **WebSDK:** [`@trustline.id/websdk`](https://www.npmjs.com/package/@trustline.id/websdk) ≥ 1.2.0 (Stellar support). Low-level JSON-RPC details: [BACKEND_PREVALIDATION_API.md](BACKEND_PREVALIDATION_API.md).
 
@@ -47,7 +53,7 @@ fresh, matching proof. Press **Bump only** or **pay_native only** to see it refu
 
 **The firewall runs with `public_forward = true`.** The Trustline Firewall normally restricts
 `forward` to its owner and to registered operators. In this demo that restriction is off, so
-any funded Testnet account can drive the Simple Counter tab. Without it you would need a key
+any funded account can drive the Simple Counter tab. Without it you would need a key
 we hold, and the demo would not be self-service.
 
 **What that combination means.** `forward` relays whatever function name it is given to the
@@ -57,7 +63,7 @@ engine is what decides which calls are acceptable. Here the policy approves ever
 including `set_admin`. Someone who does that will move the counter's admin away from the
 firewall and the Simple Counter tab will stop working until we redeploy.
 
-We have accepted that trade. These are throwaway Testnet contracts holding nothing of value,
+We have accepted that trade, on Mainnet too. These are throwaway contracts holding nothing of value,
 and a self-service demo is worth more than an intact counter. If the counter tab is broken
 when you try it, that is what happened, and the Payment Forwarder tab will still work. Tell
 us and we will redeploy.
@@ -70,18 +76,18 @@ replay protection and known limitations are documented in
 
 ## Redeploy the full stack (optional)
 
-Use this when you want **your own** testnet client contracts (VE instance, firewall, counter, payment forwarder).
+Use this when you want **your own** client contracts (VE instance, firewall, counter, payment forwarder), on testnet or mainnet.
 
 That builds WASM from **stellar-sdk** (sibling). The VE WASM itself comes from Trustline’s published
 [`deployments.json`](https://github.com/TrustLine-id/stellar-validation-engine/blob/master/deployments.json)
-(`ve_uploads[].wasm_hash` + `registry_contract_id` for your network) — **no VE checkout**. **Only this path needs the monorepo layout** — the UI alone works with `.env.demo`.
+(`ve_uploads[].wasm_hash` + `registry_contract_id` for your network) — **no VE checkout**. **Only this path needs the monorepo layout** — the UI alone works with the shared stack in `src/config/networks.json`.
 
 > **After deploy.** Register your new contract ids (firewall + payment forwarder) on
-> [onboarding.trustline.id](https://onboarding.trustline.id) for chain id `2` (testnet),
-> put the resulting client id in `VITE_TRUSTLINE_CLIENT_ID`, then map the tab entrypoints.
-> Until then `validate` refuses the address (`Contract address C... is not registered on
-> chain 2`) and both tabs fail with `NotApproved`. The shared stack in `.env.demo` is
-> already registered — use it if you only want the UI.
+> [onboarding.trustline.id](https://onboarding.trustline.id) for the network's chain id (`2`
+> testnet, `1` mainnet), put the resulting client id in `VITE_TRUSTLINE_CLIENT_ID` (`.env`),
+> then map the tab entrypoints. Until then `validate` refuses the address (`Contract address
+> C... is not registered on chain 2`) and both tabs fail with `NotApproved`. The shared stack
+> in `src/config/networks.json` is already registered — use it if you only want the UI.
 
 ### 1. Clone repositories
 
@@ -109,11 +115,15 @@ trustline-stellar/
 
 - [Rust](https://rustup.rs/) + target `wasm32v1-none`
 - [Stellar CLI](https://developers.stellar.org/docs/tools/cli) (`stellar`)
-- A funded **testnet** Stellar identity in the CLI (example: `alice`)
+- A funded Stellar identity in the CLI (example: `alice`), on the network you deploy to
+- On mainnet, a Soroban RPC for the CLI's `mainnet` network (the CLI ships none)
 
 ```bash
 rustup target add wasm32v1-none
-stellar keys fund alice --network testnet   # if needed
+stellar keys fund alice --network testnet   # testnet, if needed
+# mainnet: send XLM to `stellar keys address alice`, and give the CLI an RPC:
+stellar network add mainnet --rpc-url https://soroban-rpc.mainnet.stellar.gateway.fm \
+  --network-passphrase "Public Global Stellar Network ; September 2015"
 ```
 
 ### 3. Deploy
@@ -122,9 +132,11 @@ stellar keys fund alice --network testnet   # if needed
 
 ```bash
 export STELLAR_ACCOUNT=alice
-export VE_WASM_HASH=…          # testnet → ve_uploads[].wasm_hash
-export REGISTRY_ID=C…          # ve_uploads[].registry_contract_id
-./scripts/deploy-client-testnet.sh
+export STELLAR_NETWORK=testnet  # or mainnet (asks for confirmation: it spends real XLM)
+# Default: the latest upload for the network in ../stellar-validation-engine/deployments.json. Or:
+# export VE_WASM_HASH=…         # ve_uploads[].wasm_hash
+# export REGISTRY_ID=C…         # ve_uploads[].registry_contract_id
+./scripts/deploy-client.sh
 ```
 
 **Full stack** (fresh core + client; needs sibling `stellar-validation-engine` — reads `deployments.json` after step 1):
@@ -134,19 +146,18 @@ export STELLAR_ACCOUNT=alice
 ./scripts/deploy-testnet.sh
 ```
 
-`deploy-client-testnet.sh` writes a new `.env` with your deployed contract IDs. Import the same secret as `STELLAR_ACCOUNT` into Freighter (Testnet), then register the contracts as above.
+The full stack is testnet only: on mainnet, Trustline's core is already deployed.
 
-## Environment files
+`deploy-client.sh` records your contract IDs for that network in `src/config/networks.json`.
+Register the contracts as above, then pick the network in the page and in Freighter.
+
+## Configuration files
 
 | File | Purpose |
 |------|---------|
-| `.env.demo` | **Ready-to-run** testnet IDs (shared demo stack). Copy to `.env`. |
-| `.env.example` | Empty template — documents all variables. |
-| `.env` | Local config (gitignored). Created by `cp .env.demo .env` or by `deploy-client-testnet.sh`. |
-
-```bash
-cp .env.demo .env   # try the pre-deployed demo
-```
+| `src/config/networks.json` | Contract ids, RPC and Trustline chain id of each network (shared demo stack). Rewritten for one network by `deploy-client.sh`. |
+| `.env.example` | Template for `.env`. |
+| `.env` | Optional, gitignored: `VITE_TRUSTLINE_CLIENT_ID`, and an RPC per network (`VITE_RPC_URL_TESTNET`, `VITE_RPC_URL_MAINNET`). |
 
 ## Related repositories
 
@@ -158,7 +169,7 @@ cp .env.demo .env   # try the pre-deployed demo
 
 ## Flows
 
-Each tab calls `trustline.validate` via `@trustline.id/websdk` (with `VITE_TRUSTLINE_CLIENT_ID` + `VITE_BACKEND_CHAIN_ID`), then executes the on-chain protocol call from Freighter. See [BACKEND_PREVALIDATION_API.md](BACKEND_PREVALIDATION_API.md) for the underlying JSON-RPC / cURL samples.
+Each tab calls `trustline.validate` via `@trustline.id/websdk` (with `VITE_TRUSTLINE_CLIENT_ID` and the selected network's `backendChainId` from `src/config/networks.json`), then executes the on-chain protocol call from Freighter. See [BACKEND_PREVALIDATION_API.md](BACKEND_PREVALIDATION_API.md) for the underlying JSON-RPC / cURL samples.
 
 **Simple Counter tab:** WebSDK pre-validation → `forward(initiator, "bump")` (demo: `public_forward=true`, any Freighter account)
 **Payment Forwarder:** WebSDK pre-validation → `pay_native(sender, sac, destination, amount)`

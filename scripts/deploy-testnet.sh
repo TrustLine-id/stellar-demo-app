@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy the full demo stack on testnet (requires sibling stellar-validation-engine):
 #   1) Trustline core — ../stellar-validation-engine/scripts/deploy-testnet.sh
-#   2) Client VE + demo apps — ./scripts/deploy-client-testnet.sh
+#   2) Client VE + demo apps — ./scripts/deploy-client.sh
 #      (reads latest ve_upload from sibling deployments.json)
 set -euo pipefail
 
@@ -9,10 +9,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VE_DIR="${VE_DIR:-$ROOT/../stellar-validation-engine}"
 NETWORK="${STELLAR_NETWORK:-testnet}"
 
+# A fresh Trustline core is for testnet only: on mainnet, deploy the client with ./scripts/deploy-client.sh.
+if [[ "$NETWORK" != testnet ]]; then
+  echo "ERROR: the full stack deploys a new Trustline core: testnet only. On $NETWORK, run ./scripts/deploy-client.sh" >&2
+  exit 1
+fi
+
 : "${STELLAR_ACCOUNT:?Set STELLAR_ACCOUNT to a funded stellar CLI identity}"
 
 TRUSTLINE="$VE_DIR/scripts/deploy-testnet.sh"
-CLIENT="$ROOT/scripts/deploy-client-testnet.sh"
+CLIENT="$ROOT/scripts/deploy-client.sh"
 DEPLOYMENTS_JSON="$VE_DIR/deployments.json"
 
 if [[ ! -x "$TRUSTLINE" && -f "$TRUSTLINE" ]]; then
@@ -25,7 +31,7 @@ fi
 if [[ ! -f "$TRUSTLINE" ]]; then
   echo "ERROR: missing $TRUSTLINE"
   echo "Clone stellar-validation-engine as a sibling, or deploy client only:"
-  echo "  export VE_WASM_HASH=… REGISTRY_ID=… && ./scripts/deploy-client-testnet.sh"
+  echo "  export VE_WASM_HASH=… REGISTRY_ID=… && ./scripts/deploy-client.sh"
   exit 1
 fi
 

@@ -2,9 +2,15 @@ import { Client as FirewallClient } from "@bindings/firewall";
 import { Client as PaymentForwarderClient } from "@bindings/payment-forwarder";
 import { Client as VeClient, ValidationMode } from "@bindings/ve";
 import { Client as CounterClient } from "@bindings/counter";
+import networks from "../config/networks.json";
 import { signTransaction } from "./wallet";
 
+export type NetworkId = keyof typeof networks;
+export const NETWORK_IDS = Object.keys(networks) as NetworkId[];
+
 export type AppConfig = {
+  network: NetworkId;
+  label: string;
   rpcUrl: string;
   networkPassphrase: string;
   registryId: string;
@@ -17,22 +23,26 @@ export type AppConfig = {
   backendChainId: string;
 };
 
-export function loadConfig(): AppConfig {
+/**
+ * The demo contracts of each network live in `src/config/networks.json` (written by
+ * `scripts/deploy-client.sh`). `.env` only sets the Trustline client id and, optionally, an RPC
+ * per network (`VITE_RPC_URL_TESTNET`, `VITE_RPC_URL_MAINNET`).
+ */
+export function loadConfig(network: NetworkId): AppConfig {
+  const net = networks[network];
+  const env = import.meta.env as Record<string, string | undefined>;
   return {
-    rpcUrl: import.meta.env.VITE_RPC_URL || "https://soroban-testnet.stellar.org",
-    networkPassphrase:
-      import.meta.env.VITE_NETWORK_PASSPHRASE ||
-      "Test SDF Network ; September 2015",
-    registryId: import.meta.env.VITE_REGISTRY_CONTRACT_ID || "",
-    veId: import.meta.env.VITE_VE_CONTRACT_ID || "",
-    firewallId: import.meta.env.VITE_FIREWALL_CONTRACT_ID || "",
-    counterId: import.meta.env.VITE_COUNTER_CONTRACT_ID || "",
-    paymentForwarderId:
-      import.meta.env.VITE_PAYMENT_FORWARDER_CONTRACT_ID || "",
-    nativeTokenId: import.meta.env.VITE_NATIVE_TOKEN_ID || "",
-    trustlineClientId: import.meta.env.VITE_TRUSTLINE_CLIENT_ID || "",
-    backendChainId: import.meta.env.VITE_BACKEND_CHAIN_ID || "2",
+    ...net,
+    network,
+    rpcUrl: env[`VITE_RPC_URL_${network.toUpperCase()}`] || net.rpcUrl,
+    trustlineClientId:
+      import.meta.env.VITE_TRUSTLINE_CLIENT_ID || "PLACEHOLDER_TRUSTLINE_CLIENT_ID",
   };
+}
+
+/** The configured network whose passphrase is `passphrase`, if any. */
+export function networkOfPassphrase(passphrase: string): NetworkId | undefined {
+  return NETWORK_IDS.find((n) => networks[n].networkPassphrase === passphrase);
 }
 
 function clientOpts(config: AppConfig, publicKey: string) {

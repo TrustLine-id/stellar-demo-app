@@ -638,3 +638,37 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+/* Network selector (header) and network notices */
+.site-header .network-switch {
+  display: inline-flex;
+  margin-left: auto;
+  border: 1px solid var(--brand-secondary);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.site-header .network-switch button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--brand-secondary);
+  padding: 0.45rem 0.8rem;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.site-header .network-switch button.active {
+  background-color: var(--brand-secondary);
+  color: #001e60;
+}
+.site-header .network-switch button:disabled {
+  cursor: default;
+}
+.network-warning {
+  border: 1px solid #d97706;
+  background: rgba(217, 119, 6, 0.08);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  margin: 0 0 1rem;
+}

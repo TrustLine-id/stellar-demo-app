@@ -45,3 +45,19 @@ export async function connectFreighter(): Promise<WalletState> {
 }
 
 export { signTransaction };
+
+/**
+ * Throws unless Freighter is on the network the app uses: read again before each action, since
+ * the user can switch networks in Freighter at any time.
+ */
+export async function requireNetwork(networkPassphrase: string, label: string) {
+  const net = await getNetwork();
+  if (net.error) {
+    throw new Error(net.error.message ?? "Could not read Freighter network");
+  }
+  if (net.networkPassphrase !== networkPassphrase) {
+    throw new Error(
+      `Freighter is on ${net.network}, but this page is on ${label}: switch one of them`,
+    );
+  }
+}
