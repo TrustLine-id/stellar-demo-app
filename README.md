@@ -74,6 +74,12 @@ operators, and the contracts are not funded by a faucet. The security model, key
 replay protection and known limitations are documented in
 [SECURITY.md](https://github.com/TrustLine-id/stellar-validation-engine/blob/master/SECURITY.md).
 
+**The demo's Validation Engine is a demo instance, on Mainnet too.** Its admin, auditor and only
+pauser are the single key that deployed it, which also owns the firewall. A real integration
+gives these roles to a timelock and a multisig, with pausers distinct from the admin: see
+[VE admin](https://github.com/TrustLine-id/stellar-validation-engine#ve-admin-admin). Trustline's
+core contracts, the registry and its timelock, are the ones under on-chain governance.
+
 ## Redeploy the full stack (optional)
 
 Use this when you want **your own** client contracts (VE instance, firewall, counter, payment forwarder), on testnet or mainnet.
