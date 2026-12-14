@@ -114,7 +114,7 @@ Expected layout:
 trustline-stellar/
 ├── stellar-demo-app/              ← this UI + client / full-stack deploy scripts
 ├── stellar-sdk/                   ← payment-forwarder, trustline-firewall, protected-counter
-└── stellar-validation-engine/     ← registry + TrustlineOracleVE (+ scripts/deploy-testnet.sh)
+└── stellar-validation-engine/     ← registry + TrustlineOracleVE (+ scripts/deploy-core.sh)
 ```
 
 ### 2. Prerequisites

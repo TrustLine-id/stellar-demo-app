@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy the full demo stack on testnet (requires sibling stellar-validation-engine):
-#   1) Trustline core — ../stellar-validation-engine/scripts/deploy-testnet.sh
+#   1) Trustline core — ../stellar-validation-engine/scripts/deploy-core.sh
 #   2) Client VE + demo apps — ./scripts/deploy-client.sh
 #      (reads latest ve_upload from sibling deployments.json)
 set -euo pipefail
@@ -17,7 +17,7 @@ fi
 
 : "${STELLAR_ACCOUNT:?Set STELLAR_ACCOUNT to a funded stellar CLI identity}"
 
-TRUSTLINE="$VE_DIR/scripts/deploy-testnet.sh"
+TRUSTLINE="$VE_DIR/scripts/deploy-core.sh"
 CLIENT="$ROOT/scripts/deploy-client.sh"
 DEPLOYMENTS_JSON="$VE_DIR/deployments.json"
 
