@@ -38,7 +38,7 @@ The contract ids of each network are in [`src/config/networks.json`](src/config/
 The app calls `trustline.validate` from `@trustline.id/websdk` before each on-chain action, with
 the Trustline chain id of the selected network (`1` mainnet, `2` testnet).
 
-**WebSDK:** [`@trustline.id/websdk`](https://www.npmjs.com/package/@trustline.id/websdk) ≥ 1.2.0 (Stellar support). Low-level JSON-RPC details: [BACKEND_PREVALIDATION_API.md](BACKEND_PREVALIDATION_API.md).
+**WebSDK:** [`@trustline.id/websdk`](https://www.npmjs.com/package/@trustline.id/websdk) ≥ 1.3.0 (Stellar support since 1.2.0, Passkey in the embedded authentication flow since 1.3.0). Low-level JSON-RPC details: [BACKEND_PREVALIDATION_API.md](BACKEND_PREVALIDATION_API.md).
 
 ## How the demo is configured, and why
 
