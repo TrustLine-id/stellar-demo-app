@@ -86,7 +86,7 @@ Use this when you want **your own** client contracts (VE instance, firewall, cou
 
 That builds WASM from **stellar-sdk** (sibling). The VE WASM itself comes from Trustline’s published
 [`deployments.json`](https://github.com/TrustLine-id/stellar-validation-engine/blob/master/deployments.json)
-(`ve_uploads[].wasm_hash` + `registry_contract_id` for your network), read from the sibling clone unless you set `VE_WASM_HASH` and `REGISTRY_ID` yourself. **Only this path needs the monorepo layout** — the UI alone works with the shared stack in `src/config/networks.json`.
+(`ve_uploads[].wasm_hash` + `registry_contract_id` for your network), read from the sibling clone unless you set `VE_WASM_HASH` and `REGISTRY_ID` yourself. The firewall deploys the Validation Engine from that WASM hash, in its own deployment, and the payment forwarder reuses it. **Only this path needs the monorepo layout** — the UI alone works with the shared stack in `src/config/networks.json`.
 
 > **After deploy.** Register your new contract ids (firewall + payment forwarder) on
 > [onboarding.trustline.id](https://onboarding.trustline.id) for the network's chain id (`2`

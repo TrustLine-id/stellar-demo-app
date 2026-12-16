@@ -90,18 +90,6 @@ FW_HASH="$(stellar contract upload --wasm "$FW_WASM" --network "$NETWORK" --sour
 CTR_HASH="$(stellar contract upload --wasm "$CTR_WASM" --network "$NETWORK" --source-account "$SOURCE" | strip_quotes)"
 PAY_HASH="$(stellar contract upload --wasm "$PAY_WASM" --network "$NETWORK" --source-account "$SOURCE" | strip_quotes)"
 
-echo "==> Deploying TrustlineOracleVE"
-VE_ID="$(stellar contract deploy \
-  --wasm-hash "$VE_WASM_HASH" \
-  --network "$NETWORK" \
-  --source-account "$SOURCE" \
-  -- \
-  --admin "$ADDR" \
-  --auto-validity-secs "1800" \
-  --manual-validity-secs "432000" \
-  --max-skew-secs "60" | strip_quotes)"
-echo "VE=$VE_ID"
-
 # Counter admin must be the firewall, but firewall target must be the counter.
 # Deploy counter with deployer as temporary admin, firewall with target=counter,
 # then hand admin to the firewall (no Trustline, no contract-id prediction).
@@ -114,30 +102,39 @@ CTR_ID="$(stellar contract deploy \
   --admin "$ADDR" | strip_quotes)"
 echo "CTR=$CTR_ID"
 
-echo "==> Deploying Trustline Firewall (target=counter, public_forward=true)"
+# The firewall deploys the Validation Engine from its published WASM hash, with $ADDR as admin.
+# Option<…> arguments are JSON for the Stellar CLI: a value is quoted, null is None.
+echo "==> Deploying Trustline Firewall and its Validation Engine (target=counter, public_forward=true)"
 FW_ID="$(stellar contract deploy \
   --wasm-hash "$FW_HASH" \
   --network "$NETWORK" \
   --source-account "$SOURCE" \
   -- \
   --target "$CTR_ID" \
-  --validation-engine "$VE_ID" \
+  --validation-engine-wasm-hash "\"$VE_WASM_HASH\"" \
+  --validation-engine null \
   --initial-owner "$ADDR" \
   --initial-operator null \
   --initial-public-forward true | strip_quotes)"
 echo "FW=$FW_ID"
+VE_ID="$(stellar contract invoke --id "$FW_ID" --network "$NETWORK" --source-account "$SOURCE" \
+  -- validation_engine | strip_quotes)"
+echo "VE=$VE_ID"
 
 echo "==> Handing counter admin to firewall"
 stellar contract invoke --id "$CTR_ID" --network "$NETWORK" --source-account "$SOURCE" -- \
   set_admin --new-admin "$FW_ID"
 
-echo "==> Deploying Payment Forwarder (direct SDK demo)"
+# The payment forwarder reuses that engine: $ADDR, its admin, sends the deployment
+echo "==> Deploying Payment Forwarder (direct SDK demo, same Validation Engine)"
 PAY_ID="$(stellar contract deploy \
   --wasm-hash "$PAY_HASH" \
   --network "$NETWORK" \
   --source-account "$SOURCE" \
   -- \
-  --validation-engine "$VE_ID" | strip_quotes)"
+  --validation-engine-wasm-hash null \
+  --validation-engine "\"$VE_ID\"" \
+  --validation-engine-owner "$ADDR" | strip_quotes)"
 echo "PAY=$PAY_ID"
 
 NATIVE_ID="$(stellar contract id asset --asset native --network "$NETWORK" 2>/dev/null | strip_quotes || true)"
