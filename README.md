@@ -86,14 +86,16 @@ Use this when you want **your own** client contracts (VE instance, firewall, cou
 
 That builds WASM from **stellar-sdk** (sibling). The VE WASM itself comes from Trustline’s published
 [`deployments.json`](https://github.com/TrustLine-id/stellar-validation-engine/blob/master/deployments.json)
-(`ve_uploads[].wasm_hash` + `registry_contract_id` for your network) — **no VE checkout**. **Only this path needs the monorepo layout** — the UI alone works with the shared stack in `src/config/networks.json`.
+(`ve_uploads[].wasm_hash` + `registry_contract_id` for your network), read from the sibling clone unless you set `VE_WASM_HASH` and `REGISTRY_ID` yourself. **Only this path needs the monorepo layout** — the UI alone works with the shared stack in `src/config/networks.json`.
 
 > **After deploy.** Register your new contract ids (firewall + payment forwarder) on
 > [onboarding.trustline.id](https://onboarding.trustline.id) for the network's chain id (`2`
 > testnet, `1` mainnet), put the resulting client id in `VITE_TRUSTLINE_CLIENT_ID` (`.env`),
-> then map the tab entrypoints. Until then `validate` refuses the address (`Contract address
-> C... is not registered on chain 2`) and both tabs fail with `NotApproved`. The shared stack
-> in `src/config/networks.json` is already registered — use it if you only want the UI.
+> then map the entrypoints the tabs call: `forward(symbol,vec<>)` on the firewall and
+> `pay_native(address,address,i128)` on the payment forwarder. Until then `validate` refuses the
+> address (`Contract address C... is not registered on chain 2`) and both tabs stop at
+> pre-validation. The shared stack in `src/config/networks.json` is already registered — use it if
+> you only want the UI.
 
 ### 1. Clone repositories
 
@@ -104,7 +106,7 @@ mkdir -p ~/trustline-stellar && cd ~/trustline-stellar
 
 git clone https://github.com/TrustLine-id/stellar-demo-app.git
 git clone https://github.com/TrustLine-id/stellar-sdk.git
-# Optional — only for ./scripts/deploy-testnet.sh (full stack):
+# Not needed by deploy-client.sh if you set VE_WASM_HASH and REGISTRY_ID:
 git clone https://github.com/TrustLine-id/stellar-validation-engine.git
 ```
 
@@ -119,8 +121,10 @@ trustline-stellar/
 
 ### 2. Prerequisites
 
-- [Rust](https://rustup.rs/) + target `wasm32v1-none`
-- [Stellar CLI](https://developers.stellar.org/docs/tools/cli) (`stellar`)
+- [Node.js](https://nodejs.org/) 20 or later, for the page
+- [Rust](https://rustup.rs/) 1.91 or later + target `wasm32v1-none` (for the full stack, rustup installs the version pinned by `stellar-validation-engine`)
+- [Stellar CLI](https://developers.stellar.org/docs/tools/cli) (`stellar`), tested with 27.1.0, the version the contract repositories pin
+- `python3`, and bash 3.2 or later (the one macOS ships is enough)
 - A funded Stellar identity in the CLI (example: `alice`), on the network you deploy to
 - On mainnet, a Soroban RPC for the CLI's `mainnet` network (the CLI ships none)
 
@@ -149,10 +153,13 @@ export STELLAR_NETWORK=testnet  # or mainnet (asks for confirmation: it spends r
 
 ```bash
 export STELLAR_ACCOUNT=alice
+export BACKEND_ORACLES=G…       # required: the address(es) that publish proofs, G…,G…
 ./scripts/deploy-testnet.sh
 ```
 
-The full stack is testnet only: on mainnet, Trustline's core is already deployed.
+The full stack is testnet only: on mainnet, Trustline's core is already deployed. It creates a new
+registry, and Trustline's backend publishes proofs only once it trusts that registry and its engine
+hash. To try your own contracts, use **Client only**.
 
 `deploy-client.sh` records your contract IDs for that network in `src/config/networks.json`.
 Register the contracts as above, then pick the network in the page and in Freighter.

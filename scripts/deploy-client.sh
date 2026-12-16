@@ -6,6 +6,7 @@
 #   - Trustline core already deployed on that network (registry + VE WASM upload), see
 #     stellar-validation-engine/deployments.json
 #   - Sibling stellar-sdk (builds the firewall, counter and payment forwarder)
+#   - Stellar CLI (tested with 27.1.0), python3, bash 3.2 or later (the one macOS ships is enough)
 #
 # Env:
 #   STELLAR_ACCOUNT   CLI identity (funded) — VE admin / firewall owner (required)
@@ -38,7 +39,8 @@ if [[ -z "${VE_WASM_HASH:-}" || -z "${REGISTRY_ID:-}" ]]; then
     echo "ERROR: set VE_WASM_HASH and REGISTRY_ID, or clone stellar-validation-engine next to this repo" >&2
     exit 1
   fi
-  mapfile -t _ve_upload < <(python3 - "$VE_DIR/deployments.json" "$NETWORK" <<'PY'
+  # Not mapfile, which bash 3.2 does not have
+  { read -r _ve_wasm_hash; read -r _ve_registry_id; } < <(python3 - "$VE_DIR/deployments.json" "$NETWORK" <<'PY'
 import json, sys
 uploads = json.load(open(sys.argv[1], encoding="utf-8")).get(sys.argv[2], {}).get("ve_uploads", [])
 if not uploads:
@@ -47,8 +49,8 @@ print(uploads[-1]["wasm_hash"])
 print(uploads[-1]["registry_contract_id"])
 PY
   )
-  VE_WASM_HASH="${VE_WASM_HASH:-${_ve_upload[0]}}"
-  REGISTRY_ID="${REGISTRY_ID:-${_ve_upload[1]}}"
+  VE_WASM_HASH="${VE_WASM_HASH:-$_ve_wasm_hash}"
+  REGISTRY_ID="${REGISTRY_ID:-$_ve_registry_id}"
 fi
 
 ADDR="$(stellar keys address "$SOURCE")"
@@ -160,5 +162,5 @@ PY
 echo ""
 echo "Recorded the $NETWORK demo contracts in $NETWORKS_JSON (commit it to publish them)."
 echo "Register the firewall ($FW_ID) and the payment forwarder ($PAY_ID) on onboarding.trustline.id"
-echo "for Stellar $NETWORK, otherwise both tabs fail with NotApproved."
+echo "for Stellar $NETWORK, otherwise both tabs stop at pre-validation."
 echo "Then: cd $ROOT && npm install && npm run dev, and pick $NETWORK in the page and in Freighter."

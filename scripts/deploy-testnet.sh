@@ -3,6 +3,8 @@
 #   1) Trustline core — ../stellar-validation-engine/scripts/deploy-core.sh
 #   2) Client VE + demo apps — ./scripts/deploy-client.sh
 #      (reads latest ve_upload from sibling deployments.json)
+#
+# Env: STELLAR_ACCOUNT and BACKEND_ORACLES are required, see deploy-core.sh for the others.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -53,9 +55,9 @@ PY
 echo "======== 1/2 Trustline core (registry + VE upload) ========"
 "$TRUSTLINE"
 
-mapfile -t _ve_upload < <(read_latest_ve_upload)
-export VE_WASM_HASH="${_ve_upload[0]}"
-export REGISTRY_ID="${_ve_upload[1]}"
+# Not mapfile, which bash 3.2 (the one macOS ships) does not have
+{ read -r VE_WASM_HASH; read -r REGISTRY_ID; } < <(read_latest_ve_upload)
+export VE_WASM_HASH REGISTRY_ID
 echo "From $DEPLOYMENTS_JSON ($NETWORK): VE_WASM_HASH=$VE_WASM_HASH REGISTRY=$REGISTRY_ID"
 
 echo ""
