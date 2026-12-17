@@ -187,6 +187,12 @@ Each tab calls `trustline.validate` via `@trustline.id/websdk` (with `VITE_TRUST
 **Simple Counter tab:** WebSDK pre-validation → `forward(initiator, "bump")` (demo: `public_forward=true`, any Freighter account)
 **Payment Forwarder:** WebSDK pre-validation → `pay_native(sender, sac, destination, amount)`
 
+The Activity panel reports the outcome of each call:
+
+- A transaction counts as sent only once it succeeded on-chain, and links to [stellar.expert](https://stellar.expert). One that fails on-chain shows as failed, with its link too.
+- An error is named after the contract that raised it, since codes are only unique within a contract: `#10` is `Paused` for the Validation Engine, but a too low balance for the native token.
+- **Bump only** and **pay_native only** simulate the call, without sending anything, to show that the engine refuses it without a proof. If an earlier pre-validation of the same call left its proof unused (the signature was cancelled, for example), the engine would accept the call for up to 30 minutes: the page says so.
+
 ## License
 
 Copyright (c) 2026 [Trustline Digital Asset Ltd.](https://www.trustline.id). All rights reserved. MIT — see [LICENSE](LICENSE).

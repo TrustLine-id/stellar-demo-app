@@ -6,17 +6,20 @@ import {
   networkOfPassphrase,
   NETWORK_IDS,
   paymentForwarderClient,
+  transactionUrl,
   type AppConfig,
   type NetworkId,
 } from "./lib/contracts";
 import { prevalidateIntent } from "./lib/trustline";
 import { connectFreighter, requireNetwork, type WalletState } from "./lib/wallet";
-import { describeError } from "./lib/errors";
+import { CallError, refusal, sendCall } from "./lib/send";
+import { describeError, isMissingProof } from "./lib/errors";
 import "./App.css";
 
 type Tab = "ownership" | "direct";
 type LogLevel = "info" | "ok" | "err";
-type LogLine = { id: number; level: LogLevel; text: string };
+type LogLine = { id: number; level: LogLevel; text: string; txUrl?: string };
+type PushLog = (level: LogLevel, text: string, txUrl?: string) => void;
 
 const NETWORK_KEY = "trustline-demo-network";
 
@@ -33,9 +36,9 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState<LogLine[]>([]);
 
-  const pushLog = useCallback((level: LogLevel, text: string) => {
+  const pushLog = useCallback<PushLog>((level, text, txUrl) => {
     setLogs((prev) =>
-      [{ id: Date.now() + Math.random(), level, text }, ...prev].slice(0, 50),
+      [{ id: Date.now() + Math.random(), level, text, txUrl }, ...prev].slice(0, 50),
     );
   }, []);
 
@@ -60,7 +63,7 @@ export default function App() {
         pushLog("info", `Switched the page to ${loadConfig(n).label}, Freighter's network`);
       }
     } catch (e) {
-      pushLog("err", describeError(e));
+      pushLog("err", describeError(e, config));
     } finally {
       setBusy(false);
     }
@@ -232,6 +235,14 @@ export default function App() {
           {logs.map((l) => (
             <li key={l.id} className={l.level}>
               {l.text}
+              {l.txUrl && (
+                <>
+                  {" "}
+                  <a href={l.txUrl} target="_blank" rel="noreferrer">
+                    View transaction
+                  </a>
+                </>
+              )}
             </li>
           ))}
         </ul>
@@ -278,8 +289,51 @@ type TabProps = {
   wallet: WalletState | null;
   busy: boolean;
   setBusy: (v: boolean) => void;
-  pushLog: (level: LogLevel, text: string) => void;
+  pushLog: PushLog;
 };
+
+/** How long an unused proof stays valid: the engine's `auto_validity_secs` (30 minutes). */
+const PROOF_VALIDITY = "30 minutes";
+
+/** Logs why a pre-validated call did not go through, and what became of its proof. */
+function logCallFailure(tag: string, e: unknown, config: AppConfig, pushLog: PushLog) {
+  const hash = e instanceof CallError ? e.hash : undefined;
+  pushLog(
+    "err",
+    `${tag} ${describeError(e, config)}`,
+    hash && transactionUrl(config.network, hash),
+  );
+  // Unknown result, or no proof to use
+  if (e instanceof CallError && (e.pending || isMissingProof(e.failure, config))) return;
+  pushLog(
+    "info",
+    `${tag} The proof was not used: it stays valid for this exact call, ${PROOF_VALIDITY} at most`,
+  );
+}
+
+/**
+ * Logs the outcome of a call made without pre-validation, from its simulation: nothing is signed or
+ * sent. The engine accepts the call if an earlier pre-validation left an unused proof for it.
+ */
+function logCallWithoutProof(
+  tag: string,
+  refused: CallError | undefined,
+  config: AppConfig,
+  pushLog: PushLog,
+) {
+  if (!refused) {
+    pushLog(
+      "info",
+      `${tag} Not sent: an earlier pre-validation of this exact call left a proof that was not used, ` +
+        `so the engine would accept it. Use it with the pre-validated call, or try again once it has expired ` +
+        `(${PROOF_VALIDITY} at most)`,
+    );
+  } else if (isMissingProof(refused.failure, config)) {
+    pushLog("ok", `${tag} Refused, as expected. ${describeError(refused, config)}`);
+  } else {
+    pushLog("err", `${tag} ${describeError(refused, config)}`);
+  }
+}
 
 function OwnershipTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
   const [count, setCount] = useState<number | null>(null);
@@ -318,7 +372,7 @@ function OwnershipTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
       } catch (e) {
         pushLog(
           "err",
-          `[Firewall] Pre-validation failed — ${describeError(e)}`,
+          `[Firewall] Pre-validation failed — ${describeError(e, config)}`,
         );
         return;
       }
@@ -334,11 +388,21 @@ function OwnershipTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
         fn_name: "bump",
         args: [],
       });
-      const sent = await fwd.signAndSend();
-      pushLog("ok", `[Firewall] forward OK — ${String(sent.result ?? "ok")}`);
+      let sent;
+      try {
+        sent = await sendCall(fwd);
+      } catch (e) {
+        logCallFailure("[Firewall]", e, config, pushLog);
+        return;
+      }
+      pushLog(
+        "ok",
+        `[Firewall] forward OK — ${String(sent.result ?? "ok")}`,
+        transactionUrl(config.network, sent.hash),
+      );
       await fetchCount(wallet.address);
     } catch (e) {
-      pushLog("err", describeError(e));
+      pushLog("err", describeError(e, config));
     } finally {
       setBusy(false);
     }
@@ -358,11 +422,9 @@ function OwnershipTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
         fn_name: "bump",
         args: [],
       });
-      await fwd.signAndSend();
-      pushLog("err", "[Firewall] unexpected success — validation should have blocked");
-      await fetchCount(wallet.address);
+      logCallWithoutProof("[Firewall]", refusal(fwd), config, pushLog);
     } catch (e) {
-      pushLog("err", `[Firewall] ${describeError(e)}`);
+      pushLog("err", `[Firewall] ${describeError(e, config)}`);
     } finally {
       setBusy(false);
     }
@@ -415,7 +477,7 @@ function OwnershipTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
               try {
                 await fetchCount(wallet.address);
               } catch (e) {
-                pushLog("err", describeError(e));
+                pushLog("err", describeError(e, config));
               } finally {
                 setBusy(false);
               }
@@ -444,7 +506,7 @@ function OwnershipTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
           Any Freighter account may sign <code>forward</code> (public forward mode).
           Prevalidation runs via{" "}
           <code>@trustline.id/websdk</code>. Use <strong>Bump only</strong>{" "}
-          to confirm rejection without a fresh proof.
+          to confirm rejection without a fresh proof: the call is simulated, not sent.
         </p>
       </section>
     </main>
@@ -485,7 +547,7 @@ function DirectTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
       } catch (e) {
         pushLog(
           "err",
-          `[SDK] Pre-validation failed — ${describeError(e)}`,
+          `[SDK] Pre-validation failed — ${describeError(e, config)}`,
         );
         return;
       }
@@ -502,10 +564,20 @@ function DirectTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
         destination: dest,
         amount,
       });
-      await payTx.signAndSend();
-      pushLog("ok", `[SDK] pay_native sent ${amount} stroops → ${short(dest)}`);
+      let sent;
+      try {
+        sent = await sendCall(payTx);
+      } catch (e) {
+        logCallFailure("[SDK]", e, config, pushLog);
+        return;
+      }
+      pushLog(
+        "ok",
+        `[SDK] pay_native sent ${amount} stroops → ${short(dest)}`,
+        transactionUrl(config.network, sent.hash),
+      );
     } catch (e) {
-      pushLog("err", describeError(e));
+      pushLog("err", describeError(e, config));
     } finally {
       setBusy(false);
     }
@@ -529,10 +601,9 @@ function DirectTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
         destination: dest,
         amount,
       });
-      await payTx.signAndSend();
-      pushLog("err", "[SDK] unexpected success — validation should have blocked");
+      logCallWithoutProof("[SDK]", refusal(payTx), config, pushLog);
     } catch (e) {
-      pushLog("err", `[SDK] ${describeError(e)}`);
+      pushLog("err", `[SDK] ${describeError(e, config)}`);
     } finally {
       setBusy(false);
     }
@@ -608,7 +679,7 @@ function DirectTab({ config, wallet, busy, setBusy, pushLog }: TabProps) {
           Freighter must be the payment <strong>sender</strong> (funded in the
           native SAC).           Prevalidation runs via{" "}
           <code>@trustline.id/websdk</code>. Use <strong>pay_native only</strong>{" "}
-          to confirm rejection without a fresh proof.
+          to confirm rejection without a fresh proof: the call is simulated, not sent.
         </p>
       </section>
     </main>

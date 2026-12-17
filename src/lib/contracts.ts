@@ -45,6 +45,12 @@ export function networkOfPassphrase(passphrase: string): NetworkId | undefined {
   return NETWORK_IDS.find((n) => networks[n].networkPassphrase === passphrase);
 }
 
+/** The transaction's page on the stellar.expert explorer. */
+export function transactionUrl(network: NetworkId, hash: string): string {
+  const name = network === "mainnet" ? "public" : network;
+  return `https://stellar.expert/explorer/${name}/tx/${hash}`;
+}
+
 function clientOpts(config: AppConfig, publicKey: string) {
   return {
     contractId: "",

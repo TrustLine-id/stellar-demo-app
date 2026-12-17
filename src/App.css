@@ -551,6 +551,11 @@ code {
   color: var(--text-secondary);
 }
 
+.log a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .log .ok {
   background: var(--success-bg);
   color: var(--success-text);
